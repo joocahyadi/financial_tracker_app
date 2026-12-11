@@ -458,9 +458,10 @@ function renderRecords(query = "", filterType = "all") {
       const q = query.toLowerCase();
       const matchPayee = (tx.payee || "").toLowerCase().includes(q);
       const matchCat = (tx.category || "").toLowerCase().includes(q);
+      const matchSubCat = (tx.sub_category || "").toLowerCase().includes(q);
       const matchAcc = (tx.account || "").toLowerCase().includes(q);
       const matchChannel = (tx.channel || "").toLowerCase().includes(q);
-      if (!matchPayee && !matchCat && !matchAcc && !matchChannel) return false;
+      if (!matchPayee && !matchCat && !matchSubCat && !matchAcc && !matchChannel) return false;
     }
     return true;
   });
@@ -655,8 +656,12 @@ function openTransactionModal(tx) {
   document.getElementById("modal-meta").textContent = `${isIncome ? "Income Record" : "Expense Record"} • ${tx.date || ""}`;
   document.getElementById("modal-amount").textContent = (isIncome ? "+" : "-") + formatRupiah(tx.amount);
   document.getElementById("modal-amount").className = `text-2xl font-mono font-semibold tracking-tight ${isIncome ? "text-primary" : "text-secondary"}`;
-  document.getElementById("modal-method").textContent = `${tx.channel} • ${tx.account}`;
-  document.getElementById("modal-category").textContent = tx.category;
+  document.getElementById("modal-method").textContent = `${tx.channel || ""} • ${tx.account || ""}`;
+  document.getElementById("modal-category").textContent = tx.category || "—";
+  const subCatEl = document.getElementById("modal-sub-category");
+  if (subCatEl) {
+    subCatEl.textContent = tx.sub_category || "—";
+  }
   document.getElementById("modal-icon").textContent = getCategoryIcon(tx.category, tx.payee);
 
   modalBackdrop.classList.remove("hidden");
@@ -730,12 +735,12 @@ function initAddView() {
   chipsGrid.innerHTML = "";
 
   const categoryOptions = [
-    { name: "Daily Expense", icon: "shopping_bag", short: "Daily" },
-    { name: "Food & Dining", icon: "restaurant", short: "Food" },
-    { name: "Transport", icon: "directions_car", short: "Transport" },
+    { name: "Internet", icon: "wifi", short: "Internet" },
     { name: "Subscription", icon: "subscriptions", short: "Subs" },
-    { name: "General", icon: "payments", short: "General" },
-    { name: "Income", icon: "arrow_downward", short: "Income" },
+    { name: "Transport", icon: "directions_car", short: "Transport" },
+    { name: "Misc", icon: "category", short: "Misc" },
+    { name: "Donation", icon: "volunteer_activism", short: "Donation" },
+    { name: "Daily Expense", icon: "shopping_bag", short: "Daily" },
   ];
 
   categoryOptions.forEach((opt) => {
@@ -786,6 +791,59 @@ function initAddView() {
     currencySymbol.className = "text-xl font-mono text-primary select-none";
   });
 
+  const bankSelect = document.getElementById("form-bank-select");
+  const dateInput = document.getElementById("form-date-input");
+  const salaryMonthBadge = document.getElementById("form-salary-month-badge");
+
+  function getLocalTodayStr() {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, "0");
+    const d = String(now.getDate()).padStart(2, "0");
+    return `${y}-${m}-${d}`;
+  }
+
+  function calculateSalaryMonth(dateStr) {
+    const parts = String(dateStr || "").split("-");
+    if (parts.length !== 3) return selectedSalaryMonth;
+    let year = parseInt(parts[0], 10);
+    let month = parseInt(parts[1], 10);
+    const day = parseInt(parts[2], 10);
+    if (day >= 25) {
+      month += 1;
+      if (month > 12) {
+        month = 1;
+        year += 1;
+      }
+    }
+    return `${year}-${String(month).padStart(2, "0")}`;
+  }
+
+  function updateSalaryMonthPreview() {
+    if (!dateInput || !salaryMonthBadge) return;
+    const sm = calculateSalaryMonth(dateInput.value);
+    const label = formatMonthLabel(sm);
+    salaryMonthBadge.textContent = `Salary: ${label.short}`;
+  }
+
+  if (dateInput) {
+    dateInput.value = getLocalTodayStr();
+    updateSalaryMonthPreview();
+    dateInput.addEventListener("change", updateSalaryMonthPreview);
+  }
+
+  function updateAmountChannelPreview() {
+    const bank = bankSelect ? bankSelect.value : "BCA";
+    document.getElementById("amount-channel-preview").innerHTML = `
+      <span class="material-symbols-outlined text-[12px] text-primary">swap_horiz</span>
+      <span>IDR • ${bank} · ${newTxChannel}</span>
+    `;
+  }
+
+  if (bankSelect) {
+    bankSelect.addEventListener("change", updateAmountChannelPreview);
+  }
+
   // Channel Pills
   document.querySelectorAll(".channel-pill").forEach((pill) => {
     pill.addEventListener("click", () => {
@@ -794,10 +852,7 @@ function initAddView() {
       });
       pill.className = "channel-pill py-2 px-1 rounded-lg bg-primary/20 text-primary font-mono text-[11px] text-center font-medium border border-primary/30 active:scale-95 transition-all";
       newTxChannel = pill.getAttribute("data-channel");
-      document.getElementById("amount-channel-preview").innerHTML = `
-        <span class="material-symbols-outlined text-[12px] text-primary">swap_horiz</span>
-        <span>IDR • ${newTxChannel}</span>
-      `;
+      updateAmountChannelPreview();
     });
   });
 
@@ -831,7 +886,7 @@ function initAddView() {
 
   // Save Transaction
   const saveBtn = document.getElementById("save-transaction-btn");
-  saveBtn.addEventListener("click", () => {
+  saveBtn.addEventListener("click", async () => {
     const amountNum = parseInt(newTxAmountStr, 10);
     if (!amountNum || amountNum <= 0) {
       showToast("Please enter a valid amount", "error");
@@ -839,17 +894,21 @@ function initAddView() {
     }
 
     const merchant = document.getElementById("form-merchant-input").value.trim() || "Transaction";
-    const account = document.getElementById("form-account-select").value;
+    const bank = document.getElementById("form-bank-select").value;
+    const inputDate = (dateInput && dateInput.value) ? dateInput.value : getLocalTodayStr();
+    const salaryMonth = calculateSalaryMonth(inputDate);
+    const txTypeLabel = newTxType === "income" ? "Income" : "Expense";
 
     const newTx = {
-      id: "local-" + Date.now(),
-      date: new Date().toISOString().split("T")[0],
-      salary_month: selectedSalaryMonth,
+      id: "pwa-" + Date.now(),
+      date: inputDate,
+      salary_month: salaryMonth,
       payee: merchant,
       note: "",
       channel: newTxChannel,
-      account: account,
+      account: bank,
       category: newTxCategory,
+      sub_category: "",
       type: newTxType,
       amount: amountNum
     };
@@ -857,25 +916,62 @@ function initAddView() {
     saveBtn.disabled = true;
     saveBtn.innerHTML = `
       <span class="material-symbols-outlined text-[18px] animate-spin">refresh</span>
-      <span>Saving...</span>
+      <span>Saving to Sheet...</span>
     `;
 
-    setTimeout(() => {
+    try {
+      if (API_URL) {
+        const payload = {
+          action: "addTransaction",
+          salary_month: `${salaryMonth}-01`,
+          date: inputDate,
+          bank_name: bank,
+          spending_channel: newTxChannel,
+          merchant: merchant,
+          category: newTxCategory,
+          sub_category: "",
+          amount: amountNum,
+          transaction_type: txTypeLabel
+        };
+
+        const res = await fetch(API_URL, {
+          method: "POST",
+          headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: JSON.stringify(payload)
+        });
+
+        if (!res.ok) throw new Error("HTTP error " + res.status);
+        const result = await res.json();
+        if (result.status !== "success") {
+          throw new Error(result.message || "Apps Script failed to save transaction");
+        }
+      }
+
       transactions.unshift(newTx);
       localStorage.setItem("ledgerly_sheet_records", JSON.stringify(transactions));
+      selectedSalaryMonth = salaryMonth;
 
+      updateCategoryBudgets();
       renderOverview();
       renderRecords();
 
+      // Reset form inputs
+      newTxAmountStr = "0";
+      amountDisplay.textContent = "0";
+      document.getElementById("form-merchant-input").value = "";
+
+      showToast(API_URL ? `Saved to Sheet: ${formatRupiah(amountNum)} (${merchant})` : `Saved locally: ${formatRupiah(amountNum)}`);
+      switchTab("records");
+    } catch (err) {
+      console.error("Failed to save transaction to sheet:", err);
+      showToast("Failed to push to Google Sheet: " + err.message, "error");
+    } finally {
       saveBtn.disabled = false;
       saveBtn.innerHTML = `
         <span class="material-symbols-outlined text-[20px]" style="font-variation-settings: 'FILL' 1;">check_circle</span>
         <span>Save Transaction</span>
       `;
-
-      showToast(`Added: ${formatRupiah(amountNum)} to ${merchant}`);
-      switchTab("records");
-    }, 400);
+    }
   });
 }
 
@@ -886,7 +982,7 @@ document.getElementById("export-csv-btn").addEventListener("click", () => {
     return sm === selectedSalaryMonth;
   });
 
-  let csvContent = "data:text/csv;charset=utf-8,ID,Date,Merchant,Type,Category,Channel,Account,Amount\n";
+  let csvContent = "data:text/csv;charset=utf-8,ID,Date,Merchant,Type,Category,SubCategory,Channel,Account,Amount\n";
   monthTxs.forEach((tx) => {
     const row = [
       tx.id,
@@ -894,6 +990,7 @@ document.getElementById("export-csv-btn").addEventListener("click", () => {
       `"${(tx.payee || "").replace(/"/g, '""')}"`,
       tx.type,
       `"${(tx.category || "").replace(/"/g, '""')}"`,
+      `"${(tx.sub_category || "").replace(/"/g, '""')}"`,
       tx.channel,
       `"${(tx.account || "").replace(/"/g, '""')}"`,
       tx.amount

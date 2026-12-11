@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ledgerly-v5';
+const CACHE_NAME = 'ledgerly-v8';
 
 self.addEventListener('install', (e) => {
   self.skipWaiting();
