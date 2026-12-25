@@ -1508,6 +1508,9 @@ async function initSecurityAndBoot() {
       unlockApp();
     } else {
       lockApp();
+      if (serverAuthenticated && localStorage.getItem(BIOMETRIC_CRED_KEY)) {
+        unlockWithBiometric();
+      }
     }
     return;
   }
