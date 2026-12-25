@@ -2,7 +2,7 @@
 .env
 .env.local
 .env.*.local
-config.js
+/config.js
 
 # Data dumps, temporary cache & logs
 api_dump.json
