@@ -7,6 +7,7 @@ generates config.js for the client PWA, and starts a local HTTP server.
 
 import os
 import sys
+import hashlib
 import http.server
 import socketserver
 
@@ -39,17 +40,22 @@ def sync_config_js():
     """Generates config.js for the frontend PWA from environment variables."""
     pwa_api_url = os.environ.get("PWA_API_URL", "")
     gsheet_url = os.environ.get("GSHEET_URL", "")
+    app_password = os.environ.get("APP_PASSWORD", "")
+    app_password_hash = os.environ.get("APP_PASSWORD_HASH", "")
+    if app_password and not app_password_hash:
+        app_password_hash = hashlib.sha256(app_password.encode("utf-8")).hexdigest()
 
     content = f"""// Local client configuration - automatically synchronized from .env by server.py
 // DO NOT COMMIT THIS FILE TO GITHUB
 window.__ENV__ = {{
   PWA_API_URL: "{pwa_api_url}",
-  GSHEET_URL: "{gsheet_url}"
+  GSHEET_URL: "{gsheet_url}",
+  APP_PASSWORD_HASH: "{app_password_hash}"
 }};
 """
     with open("config.js", "w", encoding="utf-8") as f:
         f.write(content)
-    print(f"[Ledgerly] Synced environment to config.js (API: {'Configured' if pwa_api_url else 'Empty'})")
+    print(f"[Ledgerly] Synced environment to config.js (API: {'Configured' if pwa_api_url else 'Empty'}, Lock: {'Enabled' if app_password_hash else 'Disabled'})")
 
 def run():
     # 1. Load environment
@@ -72,7 +78,8 @@ def run():
     })
 
     socketserver.TCPServer.allow_reuse_address = True
-    with socketserver.TCPServer(("", port), handler) as httpd:
+    # with socketserver.TCPServer(("", port), handler) as httpd:
+    with socketserver.TCPServer(("127.0.0.1", port), handler) as httpd:
         print(f"[Ledgerly] Server running at http://localhost:{port}/")
         print("[Ledgerly] Press Ctrl+C to stop.")
         try:

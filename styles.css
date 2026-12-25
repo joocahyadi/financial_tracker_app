@@ -21,29 +21,100 @@
   --tertiary: #0ea5e9;
   --tertiary-tint: #89ceff;
   --tertiary-container: #23acf1;
+
+  /* RGB channels for Tailwind opacity modifiers */
+  --surface-rgb: 11 19 38;
+  --surface-dim-rgb: 11 19 38;
+  --surface-bright-rgb: 49 57 77;
+  --surface-container-lowest-rgb: 6 14 32;
+  --surface-container-low-rgb: 19 27 46;
+  --surface-container-rgb: 23 31 51;
+  --surface-container-high-rgb: 34 42 61;
+  --surface-container-highest-rgb: 45 52 73;
+  --surface-variant-rgb: 45 52 73;
+  --on-surface-rgb: 218 226 253;
+  --on-surface-variant-rgb: 187 202 191;
+  --outline-rgb: 134 148 138;
+  --outline-variant-rgb: 60 74 66;
+  --primary-rgb: 16 185 129;
+  --primary-fixed-rgb: 111 251 190;
+  --primary-fixed-dim-rgb: 78 222 163;
+  --primary-container-rgb: 16 185 129;
+  --on-primary-rgb: 0 56 36;
+  --on-primary-container-rgb: 0 66 43;
+  --secondary-rgb: 244 63 94;
+  --secondary-fixed-rgb: 255 218 219;
+  --secondary-fixed-dim-rgb: 255 178 183;
+  --secondary-container-rgb: 181 0 54;
+  --on-secondary-container-rgb: 255 194 196;
+  --tertiary-rgb: 14 165 233;
+  --tertiary-fixed-rgb: 201 230 255;
+  --tertiary-fixed-dim-rgb: 137 206 255;
+  --tertiary-container-rgb: 35 172 241;
+  --error-rgb: 255 180 171;
 }
 
 html.light {
-  --surface: #f8f9ff;
-  --surface-dim: #cbdbf5;
+  --surface: #f4f7fc;
+  --surface-dim: #dce6f5;
   --surface-bright: #ffffff;
-  --surface-container-lowest: #ffffff;
-  --surface-container-low: #eff4ff;
-  --surface-container: #e5eeff;
-  --surface-container-high: #dce9ff;
-  --surface-container-highest: #d3e4fe;
+  --surface-container-lowest: #e2e9f5;
+  --surface-container-low: #ffffff;
+  --surface-container: #edf2fa;
+  --surface-container-high: #e3eaf6;
+  --surface-container-highest: #d5e0f0;
   --on-surface: #0b1c30;
-  --on-surface-variant: #3c4a42;
-  --outline: #6c7a71;
-  --outline-variant: #bbcabf;
-  --primary: #006c49;
-  --primary-tint: #10b981;
+  --on-surface-variant: #44534a;
+  --outline: #5d6c63;
+  --outline-variant: #b7c4bc;
+  --primary: #059669;
+  --primary-tint: #047857;
   --primary-container: #10b981;
   --on-primary: #ffffff;
-  --secondary: #ba1a1a;
-  --secondary-tint: #ffb2b7;
-  --secondary-container: #dae2fd;
+  --secondary: #e11d48;
+  --secondary-tint: #be123c;
+  --secondary-container: #ffe4e6;
   --tertiary: #0284c7;
+
+  /* RGB channels for Tailwind opacity modifiers */
+  --surface-rgb: 244 247 252;
+  --surface-dim-rgb: 220 230 245;
+  --surface-bright-rgb: 255 255 255;
+  --surface-container-lowest-rgb: 226 233 245;
+  --surface-container-low-rgb: 255 255 255;
+  --surface-container-rgb: 237 242 250;
+  --surface-container-high-rgb: 227 234 246;
+  --surface-container-highest-rgb: 213 224 240;
+  --surface-variant-rgb: 213 224 240;
+  --on-surface-rgb: 11 28 48;
+  --on-surface-variant-rgb: 68 83 74;
+  --outline-rgb: 93 108 99;
+  --outline-variant-rgb: 183 196 188;
+  --primary-rgb: 5 150 105;
+  --primary-fixed-rgb: 6 95 70;
+  --primary-fixed-dim-rgb: 4 120 87;
+  --primary-container-rgb: 16 185 129;
+  --on-primary-rgb: 255 255 255;
+  --on-primary-container-rgb: 0 56 36;
+  --secondary-rgb: 225 29 72;
+  --secondary-fixed-rgb: 159 18 57;
+  --secondary-fixed-dim-rgb: 190 18 60;
+  --secondary-container-rgb: 255 228 230;
+  --on-secondary-container-rgb: 159 18 57;
+  --tertiary-rgb: 2 132 199;
+  --tertiary-fixed-rgb: 7 89 133;
+  --tertiary-fixed-dim-rgb: 3 105 161;
+  --tertiary-container-rgb: 14 165 233;
+  --error-rgb: 186 26 26;
+}
+
+/* Light-mode border & input overrides */
+html.light [class*="border-white/"] {
+  border-color: rgba(11, 28, 48, 0.09) !important;
+}
+
+html.light #form-date-input {
+  color-scheme: light;
 }
 
 * {
@@ -60,6 +131,7 @@ body {
   overscroll-behavior-y: none;
   min-height: 100vh;
   min-height: 100dvh;
+  transition: background-color 0.2s ease, color 0.2s ease;
 }
 
 .tabular-nums {
@@ -96,8 +168,8 @@ body {
   border-top: 1px solid rgba(255, 255, 255, 0.08);
 }
 html.light .nav-glass {
-  background: rgba(248, 249, 255, 0.88);
-  border-top: 1px solid rgba(0, 0, 0, 0.08);
+  background: rgba(255, 255, 255, 0.88);
+  border-top: 1px solid rgba(11, 28, 48, 0.08);
 }
 
 .header-glass {
@@ -107,8 +179,8 @@ html.light .nav-glass {
   border-bottom: 1px solid rgba(255, 255, 255, 0.06);
 }
 html.light .header-glass {
-  background: rgba(248, 249, 255, 0.85);
-  border-bottom: 1px solid rgba(0, 0, 0, 0.06);
+  background: rgba(255, 255, 255, 0.85);
+  border-bottom: 1px solid rgba(11, 28, 48, 0.08);
 }
 
 /* Tactile button bounce */

@@ -1,10 +1,28 @@
 // Ledgerly Minimalist PWA Finance Tracker
 
 // 1. Configuration & API URL
-// Reads from window.__ENV__ (loaded via config.js / .env)
-const API_URL = (typeof window !== "undefined" && window.__ENV__ && window.__ENV__.PWA_API_URL)
-  ? window.__ENV__.PWA_API_URL.trim()
+// Locally: reads from window.__ENV__ (config.js synced from .env by server.py).
+// On Vercel (where config.js is gitignored): uses /api/config, /api/login, /api/logout, and /api/ledger with HttpOnly session cookies.
+const LOCAL_ENV = (typeof window !== "undefined" && window.__ENV__) ? window.__ENV__ : null;
+let API_URL = (LOCAL_ENV && LOCAL_ENV.PWA_API_URL)
+  ? LOCAL_ENV.PWA_API_URL.trim()
+  : "/api/ledger";
+let APP_PASSWORD_HASH = (LOCAL_ENV && LOCAL_ENV.APP_PASSWORD_HASH)
+  ? LOCAL_ENV.APP_PASSWORD_HASH.trim().toLowerCase()
   : "";
+let serverAuthRequired = true;
+let serverAuthenticated = false;
+
+function isUsingVercelProxy() {
+  return API_URL.startsWith("/api/");
+}
+
+function getLedgerFetchOptions(options = {}) {
+  if (isUsingVercelProxy()) {
+    return { ...options, credentials: "same-origin" };
+  }
+  return options;
+}
 
 // Clean up any legacy dummy cache
 try {
@@ -14,56 +32,64 @@ try {
 // 1. Initial State & Category Schema
 const INITIAL_CATEGORIES = [
   {
-    id: "daily-expense",
-    name: "Daily Expense",
-    icon: "shopping_bag",
+    id: "internet",
+    name: "Internet",
+    icon: "wifi",
     spent: 0,
-    budget: 4000000,
-    subtitle: "Groceries, Meals & Coffee",
+    budget: 0,
+    subtitle: "XL & Telkomsel",
     caution: false,
-    subitems: [
-      { name: "Groceries & Supermarket", spent: 0, budget: 2000000 },
-      { name: "Meals & Dinners", spent: 0, budget: 1400000 },
-      { name: "Coffee & Snacks", spent: 0, budget: 600000 },
-    ]
-  },
-  {
-    id: "transport",
-    name: "Transport",
-    icon: "directions_car",
-    spent: 0,
-    budget: 1500000,
-    subtitle: "Fuel, Tolls & Parking",
-    caution: false,
-    subitems: [
-      { name: "Petrol (Pertamax)", spent: 0, budget: 1000000 },
-      { name: "Parking & Grab", spent: 0, budget: 500000 },
-    ]
+    subitems: []
   },
   {
     id: "subscription",
     name: "Subscription",
     icon: "subscriptions",
     spent: 0,
-    budget: 1200000,
+    budget: 0,
     subtitle: "Streaming, Gym & Memberships",
     caution: false,
-    subitems: [
-      { name: "Digital Services & Cloud", spent: 0, budget: 450000 },
-    ]
+    subitems: []
   },
   {
-    id: "general",
-    name: "General",
-    icon: "payments",
+    id: "transport",
+    name: "Transport",
+    icon: "directions_car",
     spent: 0,
-    budget: 3500000,
-    subtitle: "Shopping & Miscellaneous",
+    budget: 0,
+    subtitle: "Fuel, Tolls & Parking",
     caution: false,
-    subitems: [
-      { name: "Online Shopping", spent: 0, budget: 2000000 },
-      { name: "Other Outflows", spent: 0, budget: 1500000 },
-    ]
+    subitems: []
+  },
+  {
+    id: "misc",
+    name: "Misc",
+    icon: "category",
+    spent: 0,
+    budget: 0,
+    subtitle: "Parents, Tithe & Entertainment",
+    caution: false,
+    subitems: []
+  },
+  {
+    id: "donation",
+    name: "Donation",
+    icon: "volunteer_activism",
+    spent: 0,
+    budget: 0,
+    subtitle: "Charity & Giving",
+    caution: false,
+    subitems: []
+  },
+  {
+    id: "daily-expense",
+    name: "Daily Expense",
+    icon: "shopping_bag",
+    spent: 0,
+    budget: 0,
+    subtitle: "Groceries, Meals & Coffee",
+    caution: false,
+    subitems: []
   }
 ];
 
@@ -80,11 +106,49 @@ function getStoredTransactions() {
   return [];
 }
 
+function getStoredBudgets() {
+  try {
+    const data = localStorage.getItem("ledgerly_sheet_budgets");
+    if (data) {
+      const parsed = JSON.parse(data);
+      if (Array.isArray(parsed)) return parsed;
+    }
+  } catch (e) {
+    console.error("Error reading budgets from localStorage:", e);
+  }
+  return [];
+}
+
+function getLocalTodayStr() {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function calculateSalaryMonth(dateStr) {
+  const parts = String(dateStr || "").split("-");
+  if (parts.length !== 3) return "2026-11";
+  let year = parseInt(parts[0], 10);
+  let month = parseInt(parts[1], 10);
+  const day = parseInt(parts[2], 10);
+  if (day >= 25) {
+    month += 1;
+    if (month > 12) {
+      month = 1;
+      year += 1;
+    }
+  }
+  return `${year}-${String(month).padStart(2, "0")}`;
+}
+
 let transactions = getStoredTransactions();
+let budgets = getStoredBudgets();
 let categories = INITIAL_CATEGORIES;
-let currentTab = "records"; // Focus on records tab
+let currentTab = "overview";
 let isSyncing = false;
-let selectedSalaryMonth = "2026-11"; // Default active salary month
+let selectedSalaryMonth = calculateSalaryMonth(getLocalTodayStr());
 
 // Keypad & Add Form State
 let newTxType = "expense";
@@ -100,12 +164,20 @@ function formatRupiah(num) {
 
 function getAvailableSalaryMonths() {
   const set = new Set();
+  const currentSm = calculateSalaryMonth(getLocalTodayStr());
+  if (currentSm) set.add(currentSm);
+
   transactions.forEach((tx) => {
     const sm = tx.salary_month || (tx.date ? tx.date.substring(0, 7) : "");
     if (sm && sm.length >= 7) set.add(sm.substring(0, 7));
   });
+  budgets.forEach((b) => {
+    const sm = b.salary_month ? String(b.salary_month).substring(0, 7) : "";
+    if (sm && sm.length >= 7) set.add(sm.substring(0, 7));
+  });
+
   const arr = Array.from(set).sort();
-  return arr.length > 0 ? arr : ["2026-11"];
+  return arr.length > 0 ? arr : [currentSm];
 }
 
 function formatMonthLabel(monthKey) {
@@ -258,7 +330,12 @@ async function fetchSheetData(isManual = false) {
   }
 
   try {
-    const res = await fetch(API_URL);
+    const res = await fetch(API_URL, getLedgerFetchOptions({ method: "GET" }));
+    if (res.status === 401 && isUsingVercelProxy()) {
+      serverAuthenticated = false;
+      lockApp();
+      throw new Error("Session expired. Please unlock with your password.");
+    }
     if (!res.ok) throw new Error("HTTP error " + res.status);
     const data = await res.json();
 
@@ -276,6 +353,12 @@ async function fetchSheetData(isManual = false) {
           t.salary_month = t.date ? t.date.substring(0, 7) : "2026-11";
         }
       });
+
+      // Store budgets from raw_budget if provided
+      if (Array.isArray(data.budgets)) {
+        budgets = data.budgets;
+        localStorage.setItem("ledgerly_sheet_budgets", JSON.stringify(budgets));
+      }
 
       // Save to localStorage for offline cache
       localStorage.setItem("ledgerly_sheet_records", JSON.stringify(transactions));
@@ -316,11 +399,32 @@ async function fetchSheetData(isManual = false) {
   }
 }
 
-// Calculate Categories Spent from Month Transactions
+// Calculate Categories Budget (from raw_budget) & Spent (from Month Transactions)
 function updateCategoryBudgets() {
+  const monthBudgets = budgets.filter((b) => {
+    const sm = b.salary_month ? String(b.salary_month).substring(0, 7) : "";
+    return sm === selectedSalaryMonth;
+  });
+
   categories.forEach((cat) => {
     cat.spent = 0;
-    cat.subitems.forEach((sub) => (sub.spent = 0));
+    cat.budget = 0;
+    cat.subitems = [];
+
+    const catBudgets = monthBudgets.filter(
+      (b) => (b.category || "").toLowerCase() === cat.name.toLowerCase()
+    );
+    catBudgets.forEach((b) => {
+      const amt = Number(b.amount) || 0;
+      cat.budget += amt;
+      if (b.sub_category) {
+        cat.subitems.push({
+          name: b.sub_category,
+          spent: 0,
+          budget: amt
+        });
+      }
+    });
   });
 
   const monthTxs = transactions.filter((tx) => {
@@ -330,20 +434,39 @@ function updateCategoryBudgets() {
 
   monthTxs.forEach((tx) => {
     if (tx.type !== "expense") return;
-    const catName = (tx.category || "").toLowerCase();
-    const matched = categories.find((c) => catName.includes(c.id) || c.name.toLowerCase().includes(catName));
+    const catName = (tx.category || "").toLowerCase().trim();
+    const matched = categories.find(
+      (c) => c.name.toLowerCase() === catName || catName.includes(c.id) || c.name.toLowerCase().includes(catName)
+    );
 
-    if (matched) {
-      matched.spent += tx.amount;
-    } else {
-      const general = categories.find((c) => c.id === "general");
-      if (general) general.spent += tx.amount;
+    const targetCat = matched || categories.find((c) => c.id === "misc");
+    if (targetCat) {
+      targetCat.spent += tx.amount;
+      if (tx.sub_category) {
+        const subName = tx.sub_category.toLowerCase().trim();
+        const subMatched = targetCat.subitems.find(
+          (s) => s.name.toLowerCase() === subName
+        );
+        if (subMatched) {
+          subMatched.spent += tx.amount;
+        }
+      }
     }
   });
 }
 
 // 5. Render Overview View (Filtered by selectedSalaryMonth)
 function renderOverview() {
+  const currentDateLabel = document.getElementById("current-date-label");
+  if (currentDateLabel) {
+    currentDateLabel.textContent = new Date().toLocaleDateString("en-US", {
+      weekday: "long",
+      month: "short",
+      day: "numeric",
+      year: "numeric"
+    });
+  }
+
   const monthMeta = formatMonthLabel(selectedSalaryMonth);
   const overviewMonthLabel = document.getElementById("selected-month-label");
   if (overviewMonthLabel) {
@@ -355,7 +478,7 @@ function renderOverview() {
     return sm === selectedSalaryMonth;
   });
 
-  const totalCap = 14000000;
+  const totalCap = categories.reduce((sum, c) => sum + (c.budget || 0), 0);
   let totalSpent = 0;
   let totalIncome = 0;
 
@@ -368,10 +491,12 @@ function renderOverview() {
   });
 
   const remaining = Math.max(0, totalCap - totalSpent);
-  const percentLeft = Math.max(0, Math.min(100, Math.round((remaining / totalCap) * 100)));
-  const percentSpent = Math.max(0, Math.min(100, Math.round((totalSpent / totalCap) * 100)));
+  const percentLeft = totalCap > 0 ? Math.max(0, Math.min(100, Math.round((remaining / totalCap) * 100))) : 0;
+  const percentSpent = totalCap > 0 ? Math.max(0, Math.min(100, Math.round((totalSpent / totalCap) * 100))) : 0;
 
   document.getElementById("hero-remaining-amount").textContent = formatRupiah(remaining);
+  const heroCapEl = document.getElementById("hero-cap-amount");
+  if (heroCapEl) heroCapEl.textContent = formatRupiah(totalCap);
   document.getElementById("budget-left-badge").textContent = `${percentLeft}% LEFT`;
   document.getElementById("hero-circle-percent").textContent = `${percentLeft}%`;
 
@@ -383,18 +508,23 @@ function renderOverview() {
 
   document.getElementById("hero-gauge-spent").style.width = `${percentSpent}%`;
   document.getElementById("hero-gauge-rem").style.width = `${100 - percentSpent}%`;
-  document.getElementById("hero-spent-summary").textContent = `${formatRupiah(totalSpent)} SPENT`;
+  document.getElementById("hero-spent-summary").textContent = `${formatRupiah(totalSpent)} SPENT (${percentSpent}%)`;
   document.getElementById("hero-remaining-summary").textContent = `${formatRupiah(remaining)} REMAINING`;
 
   document.getElementById("stat-total-spent").textContent = formatRupiah(totalSpent);
   document.getElementById("stat-total-income").textContent = formatRupiah(totalIncome);
+
+  const catCountBadge = document.getElementById("category-count-badge");
+  if (catCountBadge) catCountBadge.textContent = categories.length;
 
   // Render Accordion
   const accordionContainer = document.getElementById("category-accordion-list");
   accordionContainer.innerHTML = "";
 
   categories.forEach((cat, index) => {
-    const percent = Math.min(100, Math.round((cat.spent / (cat.budget || 1)) * 100));
+    const percent = cat.budget > 0
+      ? Math.min(100, Math.round((cat.spent / cat.budget) * 100))
+      : (cat.spent > 0 ? 100 : 0);
     const isCaution = percent >= 75;
     const barColor = isCaution ? "bg-secondary-fixed-dim" : "bg-primary";
     const percentTextColor = isCaution ? "text-secondary" : "text-primary";
@@ -402,6 +532,17 @@ function renderOverview() {
     const detailsEl = document.createElement("details");
     detailsEl.className = "group bg-surface-container rounded-xl shadow-sm hover:bg-surface-container-high transition-colors overflow-hidden border border-white/5";
     if (index === 0) detailsEl.open = true;
+
+    const subitemsHtml = cat.subitems.length > 0
+      ? `<div class="px-3.5 pb-3 pt-1 border-t border-white/5 flex flex-col gap-1.5">
+          ${cat.subitems.map((sub) => `
+            <div class="flex items-center justify-between text-[11px]">
+              <span class="text-on-surface-variant truncate">${sub.name}</span>
+              <span class="font-mono text-on-surface shrink-0">${formatRupiah(sub.spent)} <span class="text-outline">/ ${formatRupiah(sub.budget)}</span></span>
+            </div>
+          `).join("")}
+        </div>`
+      : "";
 
     detailsEl.innerHTML = `
       <summary class="list-none cursor-pointer p-3.5 flex flex-col gap-2.5 select-none">
@@ -430,6 +571,7 @@ function renderOverview() {
           <div class="h-full ${barColor} rounded-full" style="width: ${percent}%"></div>
         </div>
       </summary>
+      ${subitemsHtml}
     `;
 
     accordionContainer.appendChild(detailsEl);
@@ -795,30 +937,6 @@ function initAddView() {
   const dateInput = document.getElementById("form-date-input");
   const salaryMonthBadge = document.getElementById("form-salary-month-badge");
 
-  function getLocalTodayStr() {
-    const now = new Date();
-    const y = now.getFullYear();
-    const m = String(now.getMonth() + 1).padStart(2, "0");
-    const d = String(now.getDate()).padStart(2, "0");
-    return `${y}-${m}-${d}`;
-  }
-
-  function calculateSalaryMonth(dateStr) {
-    const parts = String(dateStr || "").split("-");
-    if (parts.length !== 3) return selectedSalaryMonth;
-    let year = parseInt(parts[0], 10);
-    let month = parseInt(parts[1], 10);
-    const day = parseInt(parts[2], 10);
-    if (day >= 25) {
-      month += 1;
-      if (month > 12) {
-        month = 1;
-        year += 1;
-      }
-    }
-    return `${year}-${String(month).padStart(2, "0")}`;
-  }
-
   function updateSalaryMonthPreview() {
     if (!dateInput || !salaryMonthBadge) return;
     const sm = calculateSalaryMonth(dateInput.value);
@@ -934,11 +1052,16 @@ function initAddView() {
           transaction_type: txTypeLabel
         };
 
-        const res = await fetch(API_URL, {
+        const res = await fetch(API_URL, getLedgerFetchOptions({
           method: "POST",
           headers: { "Content-Type": "text/plain;charset=utf-8" },
           body: JSON.stringify(payload)
-        });
+        }));
+        if (res.status === 401 && isUsingVercelProxy()) {
+          serverAuthenticated = false;
+          lockApp();
+          throw new Error("Session expired. Please unlock with your password.");
+        }
 
         if (!res.ok) throw new Error("HTTP error " + res.status);
         const result = await res.json();
@@ -1031,15 +1154,28 @@ function showToast(message, type = "success") {
 }
 
 // 13. Theme Switcher (Dark / Light)
-themeToggleBtn.addEventListener("click", () => {
-  const isLight = document.documentElement.classList.toggle("light");
-  if (isLight) {
-    document.documentElement.classList.remove("dark");
-    themeIcon.textContent = "light_mode";
-  } else {
-    document.documentElement.classList.add("dark");
-    themeIcon.textContent = "dark_mode";
+function applyTheme(theme) {
+  const isLight = theme === "light";
+  document.documentElement.classList.toggle("light", isLight);
+  document.documentElement.classList.toggle("dark", !isLight);
+  if (themeIcon) {
+    themeIcon.textContent = isLight ? "light_mode" : "dark_mode";
   }
+  const themeMeta = document.querySelector('meta[name="theme-color"]');
+  if (themeMeta) {
+    themeMeta.setAttribute("content", isLight ? "#f4f7fc" : "#0b1326");
+  }
+  try {
+    localStorage.setItem("ledgerly_theme", isLight ? "light" : "dark");
+  } catch (e) { }
+}
+
+// Initialize saved theme on load
+applyTheme(localStorage.getItem("ledgerly_theme") === "light" ? "light" : "dark");
+
+themeToggleBtn.addEventListener("click", () => {
+  const currentlyLight = document.documentElement.classList.contains("light");
+  applyTheme(currentlyLight ? "dark" : "light");
 });
 
 // 14. PWA Service Worker
@@ -1052,12 +1188,336 @@ if ("serviceWorker" in navigator) {
   });
 }
 
-// Initial Boot
-updateCategoryBudgets();
-renderRecords();
-initAddView();
-renderOverview();
-switchTab("records");
+// 15. Security: Password & WebAuthn Fingerprint Lock
+const BIOMETRIC_CRED_KEY = "ledgerly_biometric_cred_id";
+const SESSION_UNLOCK_KEY = "ledgerly_unlocked";
 
-// Start Live Fetch from Google Sheet
-fetchSheetData(false);
+const appShell = document.getElementById("app-shell");
+const lockScreen = document.getElementById("app-lock-screen");
+const lockForm = document.getElementById("lock-form");
+const lockPasswordInput = document.getElementById("lock-password-input");
+const lockErrorMsg = document.getElementById("lock-error-msg");
+const lockBiometricBtn = document.getElementById("lock-biometric-btn");
+const lockToggleVisibility = document.getElementById("lock-toggle-visibility");
+const lockVisibilityIcon = document.getElementById("lock-visibility-icon");
+const biometricSetupBtn = document.getElementById("biometric-setup-btn");
+const lockAppBtn = document.getElementById("lock-app-btn");
+
+async function sha256Hex(text) {
+  const data = new TextEncoder().encode(text);
+  const hashBuffer = await crypto.subtle.digest("SHA-256", data);
+  return Array.from(new Uint8Array(hashBuffer))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+function bufToBase64(buffer) {
+  const bytes = new Uint8Array(buffer);
+  let binary = "";
+  bytes.forEach((b) => { binary += String.fromCharCode(b); });
+  return btoa(binary);
+}
+
+function base64ToBuf(base64) {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes.buffer;
+}
+
+async function isBiometricSupported() {
+  if (!window.PublicKeyCredential || !navigator.credentials) return false;
+  try {
+    return await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable();
+  } catch (e) {
+    return false;
+  }
+}
+
+async function refreshBiometricUI() {
+  const supported = await isBiometricSupported();
+  const enrolledId = localStorage.getItem(BIOMETRIC_CRED_KEY);
+  const lockEnabled = isUsingVercelProxy() ? serverAuthRequired : Boolean(APP_PASSWORD_HASH);
+  const canUseBiometricUnlock = supported && enrolledId && (!isUsingVercelProxy() || serverAuthenticated);
+
+  if (lockBiometricBtn) {
+    if (canUseBiometricUnlock) {
+      lockBiometricBtn.classList.remove("hidden");
+      lockBiometricBtn.classList.add("flex");
+    } else {
+      lockBiometricBtn.classList.add("hidden");
+      lockBiometricBtn.classList.remove("flex");
+    }
+  }
+
+  if (biometricSetupBtn) {
+    if (supported && lockEnabled) {
+      biometricSetupBtn.classList.remove("hidden");
+      biometricSetupBtn.classList.add("flex");
+      biometricSetupBtn.title = enrolledId ? "Fingerprint Unlock Enabled (Tap to Re-enroll or Remove)" : "Enable Fingerprint Unlock";
+      biometricSetupBtn.classList.toggle("text-primary", Boolean(enrolledId));
+    } else {
+      biometricSetupBtn.classList.add("hidden");
+      biometricSetupBtn.classList.remove("flex");
+    }
+  }
+
+  if (lockAppBtn) {
+    if (lockEnabled) {
+      lockAppBtn.classList.remove("hidden");
+      lockAppBtn.classList.add("flex");
+    }
+  }
+}
+
+async function enrollBiometric() {
+  const supported = await isBiometricSupported();
+  if (!supported) {
+    showToast("Biometrics not supported on this device/browser", "error");
+    return;
+  }
+
+  try {
+    const challenge = new Uint8Array(32);
+    crypto.getRandomValues(challenge);
+    const userId = new Uint8Array(16);
+    crypto.getRandomValues(userId);
+
+    const credential = await navigator.credentials.create({
+      publicKey: {
+        challenge: challenge,
+        rp: { name: "Ledgerly Finance Tracker" },
+        user: {
+          id: userId,
+          name: "ledgerly-owner",
+          displayName: "Ledgerly Owner"
+        },
+        pubKeyCredParams: [
+          { type: "public-key", alg: -7 },
+          { type: "public-key", alg: -257 }
+        ],
+        authenticatorSelection: {
+          authenticatorAttachment: "platform",
+          userVerification: "required",
+          residentKey: "preferred"
+        },
+        timeout: 60000
+      }
+    });
+
+    if (credential && credential.rawId) {
+      localStorage.setItem(BIOMETRIC_CRED_KEY, bufToBase64(credential.rawId));
+      await refreshBiometricUI();
+      showToast("Fingerprint unlock enabled for this device");
+    }
+  } catch (err) {
+    console.warn("Biometric enrollment cancelled/failed:", err);
+    showToast("Fingerprint setup cancelled", "error");
+  }
+}
+
+async function unlockWithBiometric() {
+  const enrolledId = localStorage.getItem(BIOMETRIC_CRED_KEY);
+  if (!enrolledId) return;
+
+  if (lockErrorMsg) lockErrorMsg.classList.add("hidden");
+
+  try {
+    const challenge = new Uint8Array(32);
+    crypto.getRandomValues(challenge);
+
+    const assertion = await navigator.credentials.get({
+      publicKey: {
+        challenge: challenge,
+        allowCredentials: [
+          {
+            id: base64ToBuf(enrolledId),
+            type: "public-key",
+            transports: ["internal"]
+          }
+        ],
+        userVerification: "required",
+        timeout: 60000
+      }
+    });
+
+    if (assertion) {
+      unlockApp();
+    }
+  } catch (err) {
+    console.warn("Biometric unlock failed:", err);
+    if (lockErrorMsg) {
+      lockErrorMsg.textContent = "Fingerprint not recognized. Please use password.";
+      lockErrorMsg.classList.remove("hidden");
+    }
+  }
+}
+
+function lockApp() {
+  sessionStorage.removeItem(SESSION_UNLOCK_KEY);
+  if (appShell) appShell.classList.add("pointer-events-none", "select-none", "blur-md");
+  if (lockScreen) {
+    lockScreen.classList.remove("hidden");
+    lockScreen.classList.add("flex");
+  }
+  if (lockPasswordInput) {
+    lockPasswordInput.value = "";
+    lockPasswordInput.focus();
+  }
+  if (lockErrorMsg) lockErrorMsg.classList.add("hidden");
+  refreshBiometricUI();
+}
+
+function unlockApp() {
+  sessionStorage.setItem(SESSION_UNLOCK_KEY, "true");
+  if (appShell) appShell.classList.remove("pointer-events-none", "select-none", "blur-md");
+  if (lockScreen) {
+    lockScreen.classList.add("hidden");
+    lockScreen.classList.remove("flex");
+  }
+  if (lockErrorMsg) lockErrorMsg.classList.add("hidden");
+
+  bootApp();
+}
+
+let appBooted = false;
+function bootApp() {
+  if (!appBooted) {
+    appBooted = true;
+    updateCategoryBudgets();
+    renderRecords();
+    initAddView();
+    renderOverview();
+    switchTab("overview");
+    fetchSheetData(false);
+  } else {
+    renderOverview();
+    renderRecords();
+  }
+}
+
+if (lockToggleVisibility && lockPasswordInput && lockVisibilityIcon) {
+  lockToggleVisibility.addEventListener("click", () => {
+    const isHidden = lockPasswordInput.type === "password";
+    lockPasswordInput.type = isHidden ? "text" : "password";
+    lockVisibilityIcon.textContent = isHidden ? "visibility_off" : "visibility";
+  });
+}
+
+if (lockForm) {
+  lockForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const entered = lockPasswordInput ? lockPasswordInput.value : "";
+    if (!entered) {
+      if (lockErrorMsg) {
+        lockErrorMsg.textContent = "Please enter your password.";
+        lockErrorMsg.classList.remove("hidden");
+      }
+      return;
+    }
+
+    if (isUsingVercelProxy()) {
+      try {
+        const res = await fetch("/api/login", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ password: entered })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data.status === "success") {
+          serverAuthenticated = true;
+          unlockApp();
+        } else {
+          if (lockErrorMsg) {
+            lockErrorMsg.textContent = data.message || "Incorrect password. Try again.";
+            lockErrorMsg.classList.remove("hidden");
+          }
+          if (lockPasswordInput) {
+            lockPasswordInput.value = "";
+            lockPasswordInput.focus();
+          }
+        }
+      } catch (err) {
+        if (lockErrorMsg) {
+          lockErrorMsg.textContent = "Unable to verify password. Check your connection.";
+          lockErrorMsg.classList.remove("hidden");
+        }
+      }
+      return;
+    }
+
+    const enteredHash = await sha256Hex(entered);
+    if (enteredHash === APP_PASSWORD_HASH) {
+      unlockApp();
+    } else {
+      if (lockErrorMsg) {
+        lockErrorMsg.textContent = "Incorrect password. Try again.";
+        lockErrorMsg.classList.remove("hidden");
+      }
+      if (lockPasswordInput) {
+        lockPasswordInput.value = "";
+        lockPasswordInput.focus();
+      }
+    }
+  });
+}
+
+if (lockBiometricBtn) {
+  lockBiometricBtn.addEventListener("click", unlockWithBiometric);
+}
+
+if (biometricSetupBtn) {
+  biometricSetupBtn.addEventListener("click", () => {
+    const enrolledId = localStorage.getItem(BIOMETRIC_CRED_KEY);
+    if (enrolledId) {
+      localStorage.removeItem(BIOMETRIC_CRED_KEY);
+      refreshBiometricUI();
+      showToast("Fingerprint unlock disabled on this device");
+    } else {
+      enrollBiometric();
+    }
+  });
+}
+
+if (lockAppBtn) {
+  lockAppBtn.addEventListener("click", lockApp);
+}
+
+// Initial Security Gate & Boot
+async function initSecurityAndBoot() {
+  // On Vercel (no local config.js), fetch non-sensitive auth status from /api/config
+  if (isUsingVercelProxy()) {
+    try {
+      const res = await fetch("/api/config", { cache: "no-store", credentials: "same-origin" });
+      if (res.ok) {
+        const cfg = await res.json();
+        serverAuthRequired = Boolean(cfg.authRequired);
+        serverAuthenticated = Boolean(cfg.authenticated);
+      }
+    } catch (err) {
+      console.warn("Unable to load /api/config:", err);
+      serverAuthRequired = true;
+      serverAuthenticated = false;
+    }
+
+    await refreshBiometricUI();
+    if (!serverAuthRequired || (serverAuthenticated && sessionStorage.getItem(SESSION_UNLOCK_KEY) === "true")) {
+      unlockApp();
+    } else {
+      lockApp();
+    }
+    return;
+  }
+
+  await refreshBiometricUI();
+  if (!APP_PASSWORD_HASH || sessionStorage.getItem(SESSION_UNLOCK_KEY) === "true") {
+    unlockApp();
+  } else {
+    lockApp();
+  }
+}
+
+initSecurityAndBoot();
