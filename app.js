@@ -3,13 +3,9 @@
 // 1. Configuration & API URL
 // Locally: reads from window.__ENV__ (config.js synced from .env by server.py).
 // On Vercel (where config.js is gitignored): uses /api/config, /api/login, /api/logout, and /api/ledger with HttpOnly session cookies.
-const LOCAL_ENV = (typeof window !== "undefined" && window.__ENV__) ? window.__ENV__ : null;
-let API_URL = (LOCAL_ENV && LOCAL_ENV.PWA_API_URL)
-  ? LOCAL_ENV.PWA_API_URL.trim()
-  : "/api/ledger";
-let APP_PASSWORD_HASH = (LOCAL_ENV && LOCAL_ENV.APP_PASSWORD_HASH)
-  ? LOCAL_ENV.APP_PASSWORD_HASH.trim().toLowerCase()
-  : "";
+const LOCAL_ENV = typeof window !== "undefined" && window.__ENV__ ? window.__ENV__ : null;
+let API_URL = LOCAL_ENV && LOCAL_ENV.PWA_API_URL ? LOCAL_ENV.PWA_API_URL.trim() : "/api/ledger";
+let APP_PASSWORD_HASH = LOCAL_ENV && LOCAL_ENV.APP_PASSWORD_HASH ? LOCAL_ENV.APP_PASSWORD_HASH.trim().toLowerCase() : "";
 let serverAuthRequired = true;
 let serverAuthenticated = false;
 
@@ -27,7 +23,7 @@ function getLedgerFetchOptions(options = {}) {
 // Clean up any legacy dummy cache
 try {
   localStorage.removeItem("ledgerly_txs");
-} catch (e) { }
+} catch (e) {}
 
 // 1. Initial State & Category Schema
 const INITIAL_CATEGORIES = [
@@ -39,7 +35,7 @@ const INITIAL_CATEGORIES = [
     budget: 0,
     subtitle: "XL & Telkomsel",
     caution: false,
-    subitems: []
+    subitems: [],
   },
   {
     id: "subscription",
@@ -49,7 +45,7 @@ const INITIAL_CATEGORIES = [
     budget: 0,
     subtitle: "Streaming, Gym & Memberships",
     caution: false,
-    subitems: []
+    subitems: [],
   },
   {
     id: "transport",
@@ -59,7 +55,7 @@ const INITIAL_CATEGORIES = [
     budget: 0,
     subtitle: "Fuel, Tolls & Parking",
     caution: false,
-    subitems: []
+    subitems: [],
   },
   {
     id: "misc",
@@ -69,7 +65,7 @@ const INITIAL_CATEGORIES = [
     budget: 0,
     subtitle: "Parents, Tithe & Entertainment",
     caution: false,
-    subitems: []
+    subitems: [],
   },
   {
     id: "donation",
@@ -79,7 +75,7 @@ const INITIAL_CATEGORIES = [
     budget: 0,
     subtitle: "Charity & Giving",
     caution: false,
-    subitems: []
+    subitems: [],
   },
   {
     id: "daily-expense",
@@ -89,8 +85,8 @@ const INITIAL_CATEGORIES = [
     budget: 0,
     subtitle: "Groceries, Meals & Coffee",
     caution: false,
-    subitems: []
-  }
+    subitems: [],
+  },
 ];
 
 function getStoredTransactions() {
@@ -188,7 +184,7 @@ function formatMonthLabel(monthKey) {
   const d = new Date(year, month, 1);
   return {
     full: d.toLocaleDateString("en-US", { month: "long", year: "numeric" }),
-    short: d.toLocaleDateString("en-US", { month: "short", year: "numeric" }).toUpperCase()
+    short: d.toLocaleDateString("en-US", { month: "short", year: "numeric" }).toUpperCase(),
   };
 }
 
@@ -236,10 +232,10 @@ function formatDateGroup(dateStr) {
       const monthName = d.toLocaleDateString("en-US", { month: "short" });
       return {
         label: `${dayOfWeek}, ${monthName} ${day} ${year}`,
-        sub: ""
+        sub: "",
       };
     }
-  } catch (e) { }
+  } catch (e) {}
   return { label: dateStr, sub: "" };
 }
 
@@ -348,7 +344,7 @@ async function fetchSheetData(isManual = false) {
       });
 
       // Ensure salary_month is present
-      transactions.forEach(t => {
+      transactions.forEach((t) => {
         if (!t.salary_month) {
           t.salary_month = t.date ? t.date.substring(0, 7) : "2026-11";
         }
@@ -411,9 +407,7 @@ function updateCategoryBudgets() {
     cat.budget = 0;
     cat.subitems = [];
 
-    const catBudgets = monthBudgets.filter(
-      (b) => (b.category || "").toLowerCase() === cat.name.toLowerCase()
-    );
+    const catBudgets = monthBudgets.filter((b) => (b.category || "").toLowerCase() === cat.name.toLowerCase());
     catBudgets.forEach((b) => {
       const amt = Number(b.amount) || 0;
       cat.budget += amt;
@@ -421,7 +415,7 @@ function updateCategoryBudgets() {
         cat.subitems.push({
           name: b.sub_category,
           spent: 0,
-          budget: amt
+          budget: amt,
         });
       }
     });
@@ -435,18 +429,14 @@ function updateCategoryBudgets() {
   monthTxs.forEach((tx) => {
     if (tx.type !== "expense") return;
     const catName = (tx.category || "").toLowerCase().trim();
-    const matched = categories.find(
-      (c) => c.name.toLowerCase() === catName || catName.includes(c.id) || c.name.toLowerCase().includes(catName)
-    );
+    const matched = categories.find((c) => c.name.toLowerCase() === catName || catName.includes(c.id) || c.name.toLowerCase().includes(catName));
 
     const targetCat = matched || categories.find((c) => c.id === "misc");
     if (targetCat) {
       targetCat.spent += tx.amount;
       if (tx.sub_category) {
         const subName = tx.sub_category.toLowerCase().trim();
-        const subMatched = targetCat.subitems.find(
-          (s) => s.name.toLowerCase() === subName
-        );
+        const subMatched = targetCat.subitems.find((s) => s.name.toLowerCase() === subName);
         if (subMatched) {
           subMatched.spent += tx.amount;
         }
@@ -463,7 +453,7 @@ function renderOverview() {
       weekday: "long",
       month: "short",
       day: "numeric",
-      year: "numeric"
+      year: "numeric",
     });
   }
 
@@ -490,7 +480,7 @@ function renderOverview() {
     }
   });
 
-  const remaining = Math.max(0, totalCap - totalSpent);
+  const remaining = Math.max(0, totalCap - totalSpent + totalIncome);
   const percentLeft = totalCap > 0 ? Math.max(0, Math.min(100, Math.round((remaining / totalCap) * 100))) : 0;
   const percentSpent = totalCap > 0 ? Math.max(0, Math.min(100, Math.round((totalSpent / totalCap) * 100))) : 0;
 
@@ -522,9 +512,7 @@ function renderOverview() {
   accordionContainer.innerHTML = "";
 
   categories.forEach((cat, index) => {
-    const percent = cat.budget > 0
-      ? Math.min(100, Math.round((cat.spent / cat.budget) * 100))
-      : (cat.spent > 0 ? 100 : 0);
+    const percent = cat.budget > 0 ? Math.min(100, Math.round((cat.spent / cat.budget) * 100)) : cat.spent > 0 ? 100 : 0;
     const isCaution = percent >= 75;
     const barColor = isCaution ? "bg-secondary-fixed-dim" : "bg-primary";
     const percentTextColor = isCaution ? "text-secondary" : "text-primary";
@@ -533,16 +521,21 @@ function renderOverview() {
     detailsEl.className = "group bg-surface-container rounded-xl shadow-sm hover:bg-surface-container-high transition-colors overflow-hidden border border-white/5";
     if (index === 0) detailsEl.open = true;
 
-    const subitemsHtml = cat.subitems.length > 0
-      ? `<div class="px-3.5 pb-3 pt-1 border-t border-white/5 flex flex-col gap-1.5">
-          ${cat.subitems.map((sub) => `
+    const subitemsHtml =
+      cat.subitems.length > 0
+        ? `<div class="px-3.5 pb-3 pt-1 border-t border-white/5 flex flex-col gap-1.5">
+          ${cat.subitems
+            .map(
+              (sub) => `
             <div class="flex items-center justify-between text-[11px]">
               <span class="text-on-surface-variant truncate">${sub.name}</span>
               <span class="font-mono text-on-surface shrink-0">${formatRupiah(sub.spent)} <span class="text-outline">/ ${formatRupiah(sub.budget)}</span></span>
             </div>
-          `).join("")}
+          `,
+            )
+            .join("")}
         </div>`
-      : "";
+        : "";
 
     detailsEl.innerHTML = `
       <summary class="list-none cursor-pointer p-3.5 flex flex-col gap-2.5 select-none">
@@ -554,7 +547,7 @@ function renderOverview() {
             <div class="flex items-center justify-between gap-2">
               <div class="flex items-center gap-1.5 min-w-0">
                 <span class="text-sm font-semibold text-on-surface">${cat.name}</span>
-                ${isCaution ? '<span class="bg-secondary/15 text-secondary text-[10px] font-mono px-1.5 py-0.2 rounded font-semibold uppercase">Caution</span>' : ''}
+                ${isCaution ? '<span class="bg-secondary/15 text-secondary text-[10px] font-mono px-1.5 py-0.2 rounded font-semibold uppercase">Caution</span>' : ""}
               </div>
               <div class="flex items-center gap-1">
                 <span class="font-mono text-xs ${percentTextColor} font-semibold shrink-0">${percent}%</span>
@@ -622,7 +615,10 @@ function renderRecords(query = "", filterType = "all") {
   // Calculate Date range from transactions in this month
   if (dateRangeEl) {
     if (monthTxs.length > 0) {
-      const dates = monthTxs.map(t => t.date).filter(Boolean).sort();
+      const dates = monthTxs
+        .map((t) => t.date)
+        .filter(Boolean)
+        .sort();
       const first = formatDateGroup(dates[0]);
       const last = formatDateGroup(dates[dates.length - 1]);
       if (first.label === last.label) {
@@ -669,7 +665,7 @@ function renderRecords(query = "", filterType = "all") {
   // Pulse Bar ratio: Outflow is primary
   const totalVolume = totalIn + totalOut;
   const outPercent = totalVolume > 0 ? Math.round((totalOut / totalVolume) * 100) : 50;
-  const inPercent = totalVolume > 0 ? (100 - outPercent) : 50;
+  const inPercent = totalVolume > 0 ? 100 - outPercent : 50;
   const barOut = document.getElementById("records-bar-out");
   const barIn = document.getElementById("records-bar-in");
   if (barOut) barOut.style.width = `${outPercent}%`;
@@ -715,7 +711,7 @@ function renderRecords(query = "", filterType = "all") {
         dateKey: dateKey,
         label: groupInfo.label,
         sub: groupInfo.sub,
-        items: []
+        items: [],
       });
     }
     dateMap.get(dateKey).items.push(tx);
@@ -854,7 +850,8 @@ clearSearchBtn.addEventListener("click", () => {
 document.querySelectorAll(".records-filter-pill").forEach((pill) => {
   pill.addEventListener("click", () => {
     document.querySelectorAll(".records-filter-pill").forEach((p) => {
-      p.className = "records-filter-pill flex-shrink-0 h-8 px-3 rounded-full font-mono text-[11px] uppercase tracking-wider transition-all flex items-center gap-1 bg-surface-container-high text-on-surface-variant hover:text-on-surface active:scale-95";
+      p.className =
+        "records-filter-pill flex-shrink-0 h-8 px-3 rounded-full font-mono text-[11px] uppercase tracking-wider transition-all flex items-center gap-1 bg-surface-container-high text-on-surface-variant hover:text-on-surface active:scale-95";
     });
     pill.className = "records-filter-pill flex-shrink-0 h-8 px-3 rounded-full font-mono text-[11px] uppercase tracking-wider transition-all flex items-center gap-1 bg-primary text-on-primary shadow-sm font-semibold active:scale-95";
 
@@ -889,10 +886,9 @@ function initAddView() {
     const isSelected = opt.name === newTxCategory;
     const btn = document.createElement("button");
     btn.type = "button";
-    btn.className = `category-chip flex flex-col items-center justify-center p-2 rounded-xl transition-all active:scale-95 ${isSelected
-      ? "bg-surface-container-high text-primary shadow-sm border border-primary/30"
-      : "bg-surface-container text-on-surface-variant border border-transparent"
-      }`;
+    btn.className = `category-chip flex flex-col items-center justify-center p-2 rounded-xl transition-all active:scale-95 ${
+      isSelected ? "bg-surface-container-high text-primary shadow-sm border border-primary/30" : "bg-surface-container text-on-surface-variant border border-transparent"
+    }`;
     btn.innerHTML = `
       <div class="w-8 h-8 rounded-lg ${isSelected ? "bg-primary/20 text-primary" : "bg-surface-container-high text-on-surface"} flex items-center justify-center mb-1">
         <span class="material-symbols-outlined text-[18px]">${opt.icon}</span>
@@ -974,31 +970,58 @@ function initAddView() {
     });
   });
 
-  // Keypad
+  // Amount
   const amountDisplay = document.getElementById("keypad-amount-display");
-  amountDisplay.textContent = Number(newTxAmountStr).toLocaleString("id-ID");
+  // amountDisplay.textContent = Number(newTxAmountStr).toLocaleString("id-ID");
+  amountDisplay.value = Number(newTxAmountStr).toLocaleString("id-ID");
 
+  function updateAmount(key) {
+    if (key === "backspace" || key === "Backspace") {
+      if (newTxAmountStr.length > 1) {
+        newTxAmountStr = newTxAmountStr.slice(0, -1);
+      } else {
+        newTxAmountStr = "0";
+      }
+    } else if (key === "000") {
+      if (newTxAmountStr !== "0" && newTxAmountStr.length <= 7) {
+        newTxAmountStr += "000";
+      }
+    } else {
+      if (newTxAmountStr === "0") {
+        newTxAmountStr = key;
+      } else if (newTxAmountStr.length < 9) {
+        newTxAmountStr += key;
+      }
+    }
+    // amountDisplay.textContent = Number(newTxAmountStr).toLocaleString("id-ID");
+    amountDisplay.value = Number(newTxAmountStr).toLocaleString("id-ID");
+  }
+
+  // Amount - Typing directly in the box
+  amountDisplay.addEventListener("input", () => {
+    const digits = amountDisplay.value.replace(/\D/g, "");
+
+    // Take only the first 9 digits or 0 if there's nothing
+    newTxAmountStr = String(Number(digits.slice(0, 9) || "0"));
+
+    amountDisplay.value = String(Number(newTxAmountStr).toLocaleString("id-ID"));
+  });
+
+  // Amount - Input using keyboard
+  document.addEventListener("keydown", (event) => {
+    if (currentTab !== "add" || event.target.tagName === "INPUT") {
+      return;
+    }
+    if (("0123456789".includes(event.key) && event.key.length === 1) || event.key === "Backspace") {
+      updateAmount(event.key);
+    }
+  });
+
+  // Amount - Input using keypad
   document.querySelectorAll(".keypad-key").forEach((keyEl) => {
     keyEl.addEventListener("click", () => {
       const key = keyEl.getAttribute("data-key");
-      if (key === "backspace") {
-        if (newTxAmountStr.length > 1) {
-          newTxAmountStr = newTxAmountStr.slice(0, -1);
-        } else {
-          newTxAmountStr = "0";
-        }
-      } else if (key === "000") {
-        if (newTxAmountStr !== "0" && newTxAmountStr.length <= 7) {
-          newTxAmountStr += "000";
-        }
-      } else {
-        if (newTxAmountStr === "0") {
-          newTxAmountStr = key;
-        } else if (newTxAmountStr.length < 9) {
-          newTxAmountStr += key;
-        }
-      }
-      amountDisplay.textContent = Number(newTxAmountStr).toLocaleString("id-ID");
+      updateAmount(key);
     });
   });
 
@@ -1013,7 +1036,7 @@ function initAddView() {
 
     const merchant = document.getElementById("form-merchant-input").value.trim() || "Transaction";
     const bank = document.getElementById("form-bank-select").value;
-    const inputDate = (dateInput && dateInput.value) ? dateInput.value : getLocalTodayStr();
+    const inputDate = dateInput && dateInput.value ? dateInput.value : getLocalTodayStr();
     const salaryMonth = calculateSalaryMonth(inputDate);
     const txTypeLabel = newTxType === "income" ? "Income" : "Expense";
 
@@ -1028,7 +1051,7 @@ function initAddView() {
       category: newTxCategory,
       sub_category: "",
       type: newTxType,
-      amount: amountNum
+      amount: amountNum,
     };
 
     saveBtn.disabled = true;
@@ -1049,14 +1072,17 @@ function initAddView() {
           category: newTxCategory,
           sub_category: "",
           amount: amountNum,
-          transaction_type: txTypeLabel
+          transaction_type: txTypeLabel,
         };
 
-        const res = await fetch(API_URL, getLedgerFetchOptions({
-          method: "POST",
-          headers: { "Content-Type": "text/plain;charset=utf-8" },
-          body: JSON.stringify(payload)
-        }));
+        const res = await fetch(
+          API_URL,
+          getLedgerFetchOptions({
+            method: "POST",
+            headers: { "Content-Type": "text/plain;charset=utf-8" },
+            body: JSON.stringify(payload),
+          }),
+        );
         if (res.status === 401 && isUsingVercelProxy()) {
           serverAuthenticated = false;
           lockApp();
@@ -1080,7 +1106,8 @@ function initAddView() {
 
       // Reset form inputs
       newTxAmountStr = "0";
-      amountDisplay.textContent = "0";
+      // amountDisplay.textContent = "0";
+      amountDisplay.value = "0";
       document.getElementById("form-merchant-input").value = "";
 
       showToast(API_URL ? `Saved to Sheet: ${formatRupiah(amountNum)} (${merchant})` : `Saved locally: ${formatRupiah(amountNum)}`);
@@ -1116,7 +1143,7 @@ document.getElementById("export-csv-btn").addEventListener("click", () => {
       `"${(tx.sub_category || "").replace(/"/g, '""')}"`,
       tx.channel,
       `"${(tx.account || "").replace(/"/g, '""')}"`,
-      tx.amount
+      tx.amount,
     ].join(",");
     csvContent += row + "\n";
   });
@@ -1167,7 +1194,7 @@ function applyTheme(theme) {
   }
   try {
     localStorage.setItem("ledgerly_theme", isLight ? "light" : "dark");
-  } catch (e) { }
+  } catch (e) {}
 }
 
 // Initialize saved theme on load
@@ -1183,7 +1210,7 @@ if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
     navigator.serviceWorker.register("./sw.js").then(
       (reg) => console.log("PWA Service Worker registered:", reg.scope),
-      (err) => console.log("PWA Service Worker registration failed:", err)
+      (err) => console.log("PWA Service Worker registration failed:", err),
     );
   });
 }
@@ -1214,7 +1241,9 @@ async function sha256Hex(text) {
 function bufToBase64(buffer) {
   const bytes = new Uint8Array(buffer);
   let binary = "";
-  bytes.forEach((b) => { binary += String.fromCharCode(b); });
+  bytes.forEach((b) => {
+    binary += String.fromCharCode(b);
+  });
   return btoa(binary);
 }
 
@@ -1292,19 +1321,19 @@ async function enrollBiometric() {
         user: {
           id: userId,
           name: "ledgerly-owner",
-          displayName: "Ledgerly Owner"
+          displayName: "Ledgerly Owner",
         },
         pubKeyCredParams: [
           { type: "public-key", alg: -7 },
-          { type: "public-key", alg: -257 }
+          { type: "public-key", alg: -257 },
         ],
         authenticatorSelection: {
           authenticatorAttachment: "platform",
           userVerification: "required",
-          residentKey: "preferred"
+          residentKey: "preferred",
         },
-        timeout: 60000
-      }
+        timeout: 60000,
+      },
     });
 
     if (credential && credential.rawId) {
@@ -1335,12 +1364,12 @@ async function unlockWithBiometric() {
           {
             id: base64ToBuf(enrolledId),
             type: "public-key",
-            transports: ["internal"]
-          }
+            transports: ["internal"],
+          },
         ],
         userVerification: "required",
-        timeout: 60000
-      }
+        timeout: 60000,
+      },
     });
 
     if (assertion) {
@@ -1424,7 +1453,7 @@ if (lockForm) {
           method: "POST",
           credentials: "same-origin",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ password: entered })
+          body: JSON.stringify({ password: entered }),
         });
         const data = await res.json().catch(() => ({}));
         if (res.ok && data.status === "success") {
